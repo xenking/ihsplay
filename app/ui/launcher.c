@@ -243,7 +243,7 @@ static void launcher_gamepads_changed(launcher_fragment *fragment) {
     } else if (count == 1) {
         lv_label_set_text(label, "1 gamepad connected");
     } else {
-        lv_label_set_text_fmt(label, "%u gamepads connected", count);
+        lv_label_set_text_fmt(label, "%zu gamepads connected", count);
     }
 }
 

@@ -28,6 +28,7 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/core/scripts ${CMAKE_SOURCE_DI
 
 option(IHSPLAY_WIP_FEATURES "Enable Work-in-Progress Features" OFF)
 option(IHSPLAY_FEATURE_FORCE_FULLSCREEN "Force full screen mode" OFF)
+option(IHSPLAY_USE_SDL3_COMPAT "Build SDL3 + sdl2-compat and use it through the SDL2 ABI" OFF)
 
 set(IHSPLAY_FEATURE_LIBCEC ON)
 
@@ -51,15 +52,33 @@ find_package(MbedTLS)
 
 # Use SDL2 for window creation and event handling.
 if (TARGET_WEBOS)
+    if (IHSPLAY_USE_SDL3_COMPAT)
+        message(FATAL_ERROR "IHSPLAY_USE_SDL3_COMPAT is not available for webOS yet: upstream SDL3 has no webOS backend. Use the SDL-webOS Triton backport task for native webOS SC2 support.")
+    endif ()
     set(CMAKE_INSTALL_LIBDIR lib/backports)
-    set(SDL2_BACKPORT_REVISION "webOS-2.30.x")
+    if (NOT DEFINED SDL2_BACKPORT_REPOSITORY)
+        set(SDL2_BACKPORT_REPOSITORY "https://github.com/xenking/SDL-webOS.git")
+    endif ()
+    if (NOT DEFINED SDL2_BACKPORT_REVISION)
+        set(SDL2_BACKPORT_REVISION "sc2-triton-backport")
+    endif ()
     include(ExternalSDL2BackportForWebOS)
     unset(CMAKE_INSTALL_LIBDIR)
 else ()
-    pkg_check_modules(SDL2 REQUIRED sdl2>=2.0.14)
+    if (IHSPLAY_USE_SDL3_COMPAT)
+        include(ExternalSDL3Compat)
+    else ()
+        pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2>=2.0.14)
+        set(SDL2_LIBRARIES PkgConfig::SDL2)
+    endif ()
 endif()
+set(IHSPLAY_SDL2_INCLUDE_DIRS ${SDL2_INCLUDE_DIRS})
+set(IHSPLAY_SDL2_LIBRARIES ${SDL2_LIBRARIES})
 pkg_check_modules(PROTOBUF_C libprotobuf-c)
-pkg_check_modules(OPUS opus)
+pkg_check_modules(OPUS IMPORTED_TARGET opus)
+if (OPUS_FOUND)
+    set(OPUS_LIBRARIES PkgConfig::OPUS)
+endif ()
 
 if (NOT PROTOBUF_C_FOUND)
     list(APPEND CMAKE_MESSAGE_INDENT "  ")
@@ -99,6 +118,12 @@ target_compile_definitions(lvgl PUBLIC LV_CONF_PATH=../../../app/lvgl/lv_conf.h)
 
 add_subdirectory(third_party/ss4s)
 add_subdirectory(third_party/commons)
+
+# Several bundled CMakeLists call pkg_check_modules(SDL2 ...) for their own
+# utilities. Restore the top-level SDL provider before linking the app so
+# IHSPLAY_USE_SDL3_COMPAT keeps using the SDL3-backed sdl2-compat target.
+set(SDL2_INCLUDE_DIRS ${IHSPLAY_SDL2_INCLUDE_DIRS})
+set(SDL2_LIBRARIES ${IHSPLAY_SDL2_LIBRARIES})
 
 set(CMAKE_C_STANDARD 11)
 

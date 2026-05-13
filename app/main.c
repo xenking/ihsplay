@@ -35,10 +35,21 @@ static app_t *app = NULL;
 
 static bool use_windowed();
 
+static void configure_sdl_hints();
+
 int main(int argc, char *argv[]) {
     logging_init();
+    configure_sdl_hints();
     app_preinit(argc, argv);
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC);
+
+    SDL_version compiled_version, runtime_version;
+    SDL_VERSION(&compiled_version);
+    SDL_GetVersion(&runtime_version);
+    commons_log_info("SDL", "Compiled with SDL %d.%d.%d, running with SDL %d.%d.%d, SDL3_VERSION=%s",
+                     compiled_version.major, compiled_version.minor, compiled_version.patch,
+                     runtime_version.major, runtime_version.minor, runtime_version.patch,
+                     SDL_GetHint("SDL3_VERSION") != NULL ? SDL_GetHint("SDL3_VERSION") : "none");
 
     os_info_t os_info;
     if (os_info_get(&os_info) == 0) {
@@ -202,4 +213,24 @@ void app_ihs_log(IHS_LogLevel level, const char *tag, const char *message) {
     char app_tag[32] = "IHS.";
     strncpy(app_tag + 4, tag, 28);
     commons_log_printf((commons_log_level) level, app_tag, "%s", message);
+}
+#ifndef SDL_HINT_JOYSTICK_HIDAPI
+#define SDL_HINT_JOYSTICK_HIDAPI "SDL_JOYSTICK_HIDAPI"
+#endif
+
+#ifndef SDL_HINT_JOYSTICK_HIDAPI_STEAM
+#define SDL_HINT_JOYSTICK_HIDAPI_STEAM "SDL_JOYSTICK_HIDAPI_STEAM"
+#endif
+
+#ifndef SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS
+#define SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"
+#endif
+
+static void configure_sdl_hints() {
+    // Steam Controller 2 (Triton) support is provided by SDL3 HIDAPI when
+    // running through sdl2-compat. Keep these hints explicit so the controller
+    // is opened as an SDL game controller instead of lizard-mode mouse/keyboard.
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 }
