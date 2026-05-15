@@ -16,13 +16,31 @@ void app_settings_init(app_settings_t *settings, const os_info_t *os_info) {
     }
     settings->enable_input = true;
     settings->relmouse = true;
+    settings->stream_width = 1920;
+    settings->stream_height = 1080;
+    settings->stream_framerate = 60;
+    settings->stream_bitrate_kbps = 30000;
 
     SS4S_ModulePreferences preferences = {.audio_module = NULL, .video_module = NULL};
+    /*
+     * webOS NDL audio can leave the TV media pipeline without audio after a
+     * failed/closed stream. Keep NDL for video, but use SDL audio by default so
+     * testing ihsplay does not poison audio for Kodi/other apps until reboot.
+     */
+    if (os_info != NULL && os_info->name != NULL && strcmp(os_info->name, "webOS") == 0) {
+        preferences.audio_module = "sdl";
+    }
+#ifdef TARGET_WEBOS
+    preferences.audio_module = "sdl";
+#endif
     SS4S_ModuleSelection selection = {.audio_module = NULL, .video_module = NULL};
     // TODO: check result
     SS4S_ModulesSelect(&settings->modules, &preferences, &selection, true);
     settings->video_driver = SS4S_ModuleInfoGetId(selection.video_module);
     settings->audio_driver = SS4S_ModuleInfoGetId(selection.audio_module);
+    commons_log_info("SS4S", "Selected audio=%s video=%s",
+                     settings->audio_driver != NULL ? settings->audio_driver : "(none)",
+                     settings->video_driver != NULL ? settings->video_driver : "(none)");
 }
 
 void app_settings_deinit(app_settings_t *settings) {

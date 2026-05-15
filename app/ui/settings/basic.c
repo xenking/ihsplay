@@ -3,14 +3,22 @@
 #include "widgets.h"
 
 #include "config.h"
+#include "ui/app_ui.h"
 
 typedef struct basic_fragment {
     lv_fragment_t base;
     app_t *app;
 } basic_fragment;
 
-static void constructor(lv_fragment_t *self, void *arg) {
+static void resolution_changed(lv_event_t *e);
 
+static void framerate_changed(lv_event_t *e);
+
+static void bitrate_changed(lv_event_t *e);
+
+static void constructor(lv_fragment_t *self, void *arg) {
+    basic_fragment *fragment = (basic_fragment *) self;
+    fragment->app = ((app_ui_fragment_args_t *) arg)->app;
 }
 
 static void destructor(lv_fragment_t *self) {
@@ -18,6 +26,7 @@ static void destructor(lv_fragment_t *self) {
 }
 
 static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
+    basic_fragment *fragment = (basic_fragment *) self;
     lv_obj_t *list = lv_obj_create(container);
     lv_obj_remove_style_all(list);
     lv_obj_set_size(list, LV_PCT(100), LV_PCT(100));
@@ -27,14 +36,81 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_set_style_pad_hor(list, LV_DPX(20), 0);
     lv_obj_set_style_pad_gap(list, LV_DPX(10), 0);
 
-#if IHSPLAY_WIP_FEATURES
-    settings_select_create(list, "Resolution");
-    settings_select_create(list, "Framerate");
-    settings_select_create(list, "Bitrate");
-#endif
-    settings_select_create(list, "Audio Backend");
-    settings_select_create(list, "Video Decoder");
+    lv_obj_t *resolution = settings_select_create(list, "Resolution", "3840x2160 (4K)\n2560x1440\n1920x1080");
+    lv_obj_add_event_cb(lv_obj_get_child(resolution, 1), resolution_changed, LV_EVENT_VALUE_CHANGED, fragment->app);
+    if (fragment->app->settings->stream_width == 2560) {
+        lv_dropdown_set_selected(lv_obj_get_child(resolution, 1), 1);
+    } else if (fragment->app->settings->stream_width == 1920) {
+        lv_dropdown_set_selected(lv_obj_get_child(resolution, 1), 2);
+    }
+
+    lv_obj_t *framerate = settings_select_create(list, "Framerate", "60 FPS\n80 FPS\n120 FPS");
+    lv_obj_add_event_cb(lv_obj_get_child(framerate, 1), framerate_changed, LV_EVENT_VALUE_CHANGED, fragment->app);
+    if (fragment->app->settings->stream_framerate == 80) {
+        lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 1);
+    } else if (fragment->app->settings->stream_framerate == 120) {
+        lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 2);
+    }
+
+    lv_obj_t *bitrate = settings_select_create(list, "Bitrate", "60 Mbps\n45 Mbps\n30 Mbps");
+    lv_obj_add_event_cb(lv_obj_get_child(bitrate, 1), bitrate_changed, LV_EVENT_VALUE_CHANGED, fragment->app);
+    if (fragment->app->settings->stream_bitrate_kbps == 45000) {
+        lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 1);
+    } else if (fragment->app->settings->stream_bitrate_kbps == 30000) {
+        lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 2);
+    }
+
+    settings_select_create(list, "Audio Backend", "Auto");
+    settings_select_create(list, "Video Decoder", "Auto");
     return list;
+}
+
+static void resolution_changed(lv_event_t *e) {
+    app_t *app = lv_event_get_user_data(e);
+    switch (lv_dropdown_get_selected(lv_event_get_target(e))) {
+        case 0:
+            app->settings->stream_width = 3840;
+            app->settings->stream_height = 2160;
+            break;
+        case 1:
+            app->settings->stream_width = 2560;
+            app->settings->stream_height = 1440;
+            break;
+        default:
+            app->settings->stream_width = 1920;
+            app->settings->stream_height = 1080;
+            break;
+    }
+}
+
+static void framerate_changed(lv_event_t *e) {
+    app_t *app = lv_event_get_user_data(e);
+    switch (lv_dropdown_get_selected(lv_event_get_target(e))) {
+        case 1:
+            app->settings->stream_framerate = 80;
+            break;
+        case 2:
+            app->settings->stream_framerate = 120;
+            break;
+        default:
+            app->settings->stream_framerate = 60;
+            break;
+    }
+}
+
+static void bitrate_changed(lv_event_t *e) {
+    app_t *app = lv_event_get_user_data(e);
+    switch (lv_dropdown_get_selected(lv_event_get_target(e))) {
+        case 1:
+            app->settings->stream_bitrate_kbps = 45000;
+            break;
+        case 2:
+            app->settings->stream_bitrate_kbps = 30000;
+            break;
+        default:
+            app->settings->stream_bitrate_kbps = 60000;
+            break;
+    }
 }
 
 static void obj_created(lv_fragment_t *self, lv_obj_t *obj) {

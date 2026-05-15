@@ -16,6 +16,10 @@ typedef struct app_settings_t {
     const char *video_driver;
     array_list_t modules;
     uint64_t selected_client_id;
+    uint32_t stream_width;
+    uint32_t stream_height;
+    uint32_t stream_framerate;
+    uint32_t stream_bitrate_kbps;
 } app_settings_t;
 
 void app_settings_init(app_settings_t *settings, const os_info_t *os_info);

@@ -4,6 +4,7 @@
 #include <assert.h>
 
 #include "ihslib/hid/sdl.h"
+#include "ihslib/hid/steam.h"
 
 static void insert_controller(input_manager_t *manager, SDL_JoystickID id, SDL_GameController *controller);
 
@@ -31,12 +32,14 @@ static const IHS_HIDProviderSDLDeviceList hid_device_list = {
 input_manager_t *input_manager_create() {
     input_manager_t *manager = calloc(1, sizeof(input_manager_t));
     array_list_init(&manager->controllers, sizeof(opened_controller_t), 8);
+    manager->steam_hid_provider = IHS_HIDProviderSteamCreate();
     manager->hid_provider = IHS_HIDProviderSDLCreateUnmanaged(&hid_device_list, manager);
     return manager;
 }
 
 void input_manager_destroy(input_manager_t *manager) {
     IHS_HIDProviderSDLDestroy(manager->hid_provider);
+    IHS_HIDProviderSteamDestroy(manager->steam_hid_provider);
     for (int i = 0, j = array_list_size(&manager->controllers); i < j; i++) {
         opened_controller_t *controller = array_list_get(&manager->controllers, i);
         SDL_GameControllerClose(controller->controller);
@@ -49,6 +52,10 @@ IHS_HIDProvider *input_manager_get_hid_provider(input_manager_t *manager) {
     return manager->hid_provider;
 }
 
+IHS_HIDProvider *input_manager_get_steam_hid_provider(input_manager_t *manager) {
+    return manager->steam_hid_provider;
+}
+
 void input_manager_sdl_gamepad_added(input_manager_t *manager, int which) {
     SDL_GameController *controller = SDL_GameControllerOpen(which);
     if (controller == NULL) {
@@ -57,14 +64,35 @@ void input_manager_sdl_gamepad_added(input_manager_t *manager, int which) {
     }
     SDL_Joystick *joystick = SDL_GameControllerGetJoystick(controller);
     SDL_JoystickID id = SDL_JoystickInstanceID(joystick);
+    uint16_t vendor = SDL_JoystickGetVendor(joystick);
+    uint16_t product = SDL_JoystickGetProduct(joystick);
+    if (IHS_HIDProviderSteamSuppressesSDLDevice(vendor, product)) {
+        commons_log_info("Input",
+                         "suppressing SDL duplicate for native Steam HID vid=%04x pid=%04x instance_id=%d path=%s",
+                         vendor, product, id,
+                         SDL_GameControllerPath(controller) != NULL ? SDL_GameControllerPath(controller) : "(null)");
+        SDL_GameControllerClose(controller);
+        return;
+    }
     insert_controller(manager, id, controller);
-    commons_log_info("Input", "Gamepad #%d: %s added.", id, SDL_JoystickName(joystick));
+    commons_log_info("Input",
+                     "Gamepad index=%d instance=%d name=%s controller=%s type=%d vendor=0x%04x product=0x%04x path=%s added",
+                     which, id,
+                     SDL_JoystickName(joystick) != NULL ? SDL_JoystickName(joystick) : "(null)",
+                     SDL_GameControllerName(controller) != NULL ? SDL_GameControllerName(controller) : "(null)",
+                     SDL_GameControllerGetType(controller),
+                     SDL_JoystickGetVendor(joystick),
+                     SDL_JoystickGetProduct(joystick),
+                     SDL_GameControllerPath(controller) != NULL ? SDL_GameControllerPath(controller) : "(null)");
 }
 
 void input_manager_sdl_gamepad_removed(input_manager_t *manager, SDL_JoystickID which) {
     commons_log_info("Input", "Removing gamepad, instance_id: #%d.", which);
     int index = manager_index(manager, which);
-    assert(index >= 0);
+    if (index < 0) {
+        commons_log_info("Input", "Gamepad #%d was not in SDL fallback list (likely native Steam HID suppressed).", which);
+        return;
+    }
     opened_controller_t *controller = array_list_get(&manager->controllers, index);
     SDL_GameControllerClose(controller->controller);
     remove_controller_at(manager, index);

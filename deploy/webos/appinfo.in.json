@@ -7,6 +7,7 @@
   "iconColor": "#ffffff",
   "title": "IHSplay",
   "version": "@PROJECT_VERSION@",
+  "resolution": "1920x1080",
   "requiredPermissions": [
     "settings",
     "activities.callbacks"

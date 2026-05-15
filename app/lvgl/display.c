@@ -3,14 +3,26 @@
 #include <src/draw/sdl/lv_draw_sdl.h>
 #include <assert.h>
 
+#include "logging.h"
+
 static void flush_cb(lv_disp_drv_t *disp_drv, const lv_area_t *area, lv_color_t *src);
 
 lv_disp_t *app_lv_disp_init(SDL_Window *window) {
     int width, height;
     SDL_GetWindowSize(window, &width, &height);
-    assert(width > 0 || height > 0);
+    assert(width > 0 && height > 0);
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+    assert(renderer != NULL);
+    int output_width = 0, output_height = 0;
+    if (renderer != NULL && SDL_GetRendererOutputSize(renderer, &output_width, &output_height) == 0 &&
+        output_width > 0 && output_height > 0) {
+        commons_log_info("LVGL", "SDL window=%dx%d renderer_output=%dx%d", width, height, output_width, output_height);
+        width = output_width;
+        height = output_height;
+    } else {
+        commons_log_info("LVGL", "SDL window=%dx%d renderer_output unavailable: %s", width, height, SDL_GetError());
+    }
     lv_disp_draw_buf_t *draw_buf = malloc(sizeof(lv_disp_draw_buf_t));
     SDL_Texture *texture = lv_draw_sdl_create_screen_texture(renderer, width, height);
     lv_disp_draw_buf_init(draw_buf, texture, NULL, width * height);

@@ -15,6 +15,8 @@ static lv_obj_t *conn_error_create_obj(lv_fragment_t *self, lv_obj_t *container)
 
 static void conn_error_obj_created(lv_fragment_t *self, lv_obj_t *obj);
 
+static void conn_error_back_clicked(lv_event_t *event);
+
 const lv_fragment_class_t conn_error_fragment_class = {
         .constructor_cb = conn_error_ctor,
         .destructor_cb = conn_error_dtor,
@@ -45,8 +47,25 @@ static lv_obj_t *conn_error_create_obj(lv_fragment_t *self, lv_obj_t *container)
 
     lv_obj_t *conn_error_label = lv_label_create(obj);
     lv_label_set_text(conn_error_label, fragment->error_message);
+
+    lv_obj_t *hint_label = lv_label_create(obj);
+    lv_label_set_text(hint_label, "Press Back to return.");
+
+    lv_obj_t *back_button = lv_btn_create(obj);
+    lv_obj_add_event_cb(back_button, conn_error_back_clicked, LV_EVENT_CLICKED, fragment);
+    lv_obj_t *back_label = lv_label_create(back_button);
+    lv_label_set_text(back_label, "Back");
+    lv_obj_center(back_label);
+    lv_group_focus_obj(back_button);
     return obj;
 }
 
 static void conn_error_obj_created(lv_fragment_t *self, lv_obj_t *obj) {
+    (void) self;
+    (void) obj;
+}
+
+static void conn_error_back_clicked(lv_event_t *event) {
+    conn_error_fragment_t *fragment = lv_event_get_user_data(event);
+    app_ui_pop_top_fragment(fragment->app->ui);
 }

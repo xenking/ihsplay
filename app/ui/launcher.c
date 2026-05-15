@@ -1,4 +1,7 @@
 #include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
 #include "app.h"
 #include "app_ui.h"
 #include "config.h"
@@ -18,6 +21,7 @@
 #include "lvgl/theme.h"
 #include "ui/connection/connection_fragment.h"
 #include "backend/input_manager.h"
+#include "logging.h"
 
 typedef struct launcher_fragment {
     lv_fragment_t base;
@@ -70,11 +74,17 @@ static void select_host(lv_event_t *e);
 
 static void request_session(lv_event_t *e);
 
+static void request_selected_session(launcher_fragment *fragment);
+
+static void maybe_autostart_session(launcher_fragment *fragment);
+
 static void launcher_quit(lv_event_t *e);
 
 static void hosts_update(launcher_fragment *fragment);
 
 static const IHS_HostInfo *get_selected_host(launcher_fragment *fragment);
+
+static void maybe_select_autostart_host(launcher_fragment *fragment);
 
 const lv_fragment_class_t launcher_fragment_class = {
         .constructor_cb = constructor,
@@ -134,9 +144,6 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
     lv_obj_t *btn_settings = lv_win_add_btn(win, BS_SYMBOL_GEAR_FILL, LV_DPX(40));
     lv_obj_add_event_cb(btn_settings, open_settings, LV_EVENT_CLICKED, fragment);
     lv_obj_add_flag(btn_settings, LV_OBJ_FLAG_EVENT_BUBBLE);
-#if !IHSPLAY_WIP_FEATURES
-    lv_obj_add_flag(btn_settings, LV_OBJ_FLAG_HIDDEN);
-#endif
 
     lv_obj_t *btn_support = lv_win_add_btn(win, BS_SYMBOL_QUESTION_CIRCLE_FILL, LV_DPX(40));
     lv_obj_add_event_cb(btn_support, open_support, LV_EVENT_CLICKED, fragment);
@@ -208,6 +215,7 @@ static void obj_created(lv_fragment_t *self, lv_obj_t *obj) {
 
     hosts_update(fragment);
     launcher_gamepads_changed(fragment);
+    maybe_autostart_session(fragment);
 }
 
 static void obj_will_delete(lv_fragment_t *self, lv_obj_t *obj) {
@@ -232,6 +240,7 @@ static void hosts_changed(array_list_t *list, host_manager_hosts_change change_t
         fragment->selected_host_id = host->clientId;
     }
     hosts_update(fragment);
+    maybe_autostart_session(fragment);
 }
 
 static void launcher_gamepads_changed(launcher_fragment *fragment) {
@@ -317,6 +326,10 @@ static void select_host(lv_event_t *e) {
 
 static void request_session(lv_event_t *e) {
     launcher_fragment *fragment = lv_event_get_user_data(e);
+    request_selected_session(fragment);
+}
+
+static void request_selected_session(launcher_fragment *fragment) {
     const IHS_HostInfo *host = get_selected_host(fragment);
     if (host == NULL) {
         return;
@@ -324,6 +337,19 @@ static void request_session(lv_event_t *e) {
     IHS_HostInfo *data = calloc(1, sizeof(IHS_HostInfo));
     *data = *host;
     app_ui_push_fragment(fragment->app->ui, &connection_fragment_class, data);
+}
+
+static void maybe_autostart_session(launcher_fragment *fragment) {
+    if (!fragment->app->debug_autostart_stream || fragment->app->debug_autostart_requested) {
+        return;
+    }
+    maybe_select_autostart_host(fragment);
+    if (get_selected_host(fragment) == NULL) {
+        return;
+    }
+    fragment->app->debug_autostart_requested = true;
+    commons_log_info("IHSplay.E2E", "Autostart stream requested by /tmp/ihsplay-autostart");
+    request_selected_session(fragment);
 }
 
 static void launcher_quit(lv_event_t *e) {
@@ -351,4 +377,31 @@ static const IHS_HostInfo *get_selected_host(launcher_fragment *fragment) {
         }
     }
     return host;
+}
+
+static void maybe_select_autostart_host(launcher_fragment *fragment) {
+    char hostname[128];
+    FILE *file = fopen("/tmp/ihsplay-autostart-host", "r");
+    if (file == NULL) {
+        return;
+    }
+    if (fgets(hostname, sizeof(hostname), file) == NULL) {
+        fclose(file);
+        return;
+    }
+    fclose(file);
+    hostname[strcspn(hostname, "\r\n")] = '\0';
+    if (hostname[0] == '\0') {
+        return;
+    }
+
+    host_manager_t *manager = fragment->app->host_manager;
+    array_list_t *hosts = host_manager_get_hosts(manager);
+    for (int i = 0, j = array_list_size(hosts); i < j; i++) {
+        const IHS_HostInfo *info = array_list_get(hosts, i);
+        if (strcasecmp(hostname, info->hostname) == 0) {
+            fragment->selected_host_id = info->clientId;
+            return;
+        }
+    }
 }

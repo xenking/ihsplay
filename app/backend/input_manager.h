@@ -13,6 +13,7 @@ typedef struct opened_controller_t {
 typedef struct input_manager_t {
     array_list_t controllers;
     IHS_HIDProvider *hid_provider;
+    IHS_HIDProvider *steam_hid_provider;
     bool ignore_next_mouse_movement;
 } input_manager_t;
 
@@ -21,6 +22,8 @@ input_manager_t *input_manager_create();
 void input_manager_destroy(input_manager_t *manager);
 
 IHS_HIDProvider *input_manager_get_hid_provider(input_manager_t *manager);
+
+IHS_HIDProvider *input_manager_get_steam_hid_provider(input_manager_t *manager);
 
 void input_manager_sdl_gamepad_added(input_manager_t *manager, int which);
 

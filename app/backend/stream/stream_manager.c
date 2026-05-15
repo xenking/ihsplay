@@ -123,7 +123,13 @@ bool stream_manager_start_session(stream_manager_t *manager, const IHS_SessionIn
     IHS_SessionSetInputCallbacks(session, &input_callbacks, manager);
     IHS_SessionSetAudioCallbacks(session, stream_media_audio_callbacks(), media);
     IHS_SessionSetVideoCallbacks(session, stream_media_video_callbacks(), media);
+    IHS_HIDProvider *steam_hid = input_manager_get_steam_hid_provider(manager->app->input_manager);
+    if (steam_hid != NULL) {
+        IHS_SessionHIDAddProvider(session, steam_hid);
+        commons_log_info("HID", "provider steam added");
+    }
     IHS_SessionHIDAddProvider(session, input_manager_get_hid_provider(manager->app->input_manager));
+    commons_log_info("HID", "provider sdl fallback added");
     manager->state = STREAM_MANAGER_STATE_CONNECTING;
     commons_log_info("StreamManager", "Change state to CONNECTING");
     manager->session = session;
@@ -214,7 +220,42 @@ void stream_manager_handle_event(stream_manager_t *manager, const SDL_Event *eve
         }
     }
     if (manager->app->settings->enable_input) {
-        IHS_HIDHandleSDLEvent(manager->session, event);
+        bool hid_changed = IHS_HIDHandleSDLEvent(manager->session, event);
+        switch (event->type) {
+            case SDL_CONTROLLERBUTTONDOWN:
+            case SDL_CONTROLLERBUTTONUP:
+                commons_log_debug("StreamInput", "HID event type=0x%x which=%d button=%u state=%u changed=%d",
+                                  event->type, event->cbutton.which, event->cbutton.button, event->cbutton.state,
+                                  hid_changed);
+                break;
+            case SDL_CONTROLLERAXISMOTION: {
+                static Uint32 last_axis_log = 0;
+                Uint32 now = SDL_GetTicks();
+                if (SDL_abs(event->caxis.value) >= 8000 && (hid_changed || now - last_axis_log >= 250)) {
+                    last_axis_log = now;
+                    commons_log_debug("StreamInput", "HID event type=0x%x which=%d axis=%u value=%d changed=%d",
+                                      event->type, event->caxis.which, event->caxis.axis, event->caxis.value,
+                                      hid_changed);
+                }
+                break;
+            }
+            case SDL_CONTROLLERDEVICEADDED:
+            case SDL_CONTROLLERDEVICEREMOVED:
+            case SDL_CONTROLLERDEVICEREMAPPED:
+                commons_log_info("StreamInput", "HID device event type=0x%x which=%d changed=%d",
+                                 event->type, event->cdevice.which, hid_changed);
+                break;
+            case SDL_CONTROLLERSENSORUPDATE: {
+                static Uint32 last_sensor_log = 0;
+                Uint32 now = SDL_GetTicks();
+                if (hid_changed || now - last_sensor_log >= 500) {
+                    last_sensor_log = now;
+                    commons_log_debug("StreamInput", "HID sensor which=%d sensor=%d changed=%d",
+                                      event->csensor.which, event->csensor.sensor, hid_changed);
+                }
+                break;
+            }
+        }
     }
 }
 
@@ -285,6 +326,11 @@ static void session_configuring(IHS_Session *session, IHS_SessionConfig *config,
     stream_manager_t *manager = (stream_manager_t *) context;
     assert (manager->media != NULL);
     config->enableHevc = stream_media_supports_hevc(manager->media);
+    config->videoWidth = (int32_t) manager->app->settings->stream_width;
+    config->videoHeight = (int32_t) manager->app->settings->stream_height;
+    config->maxFramerateNumerator = manager->app->settings->stream_framerate * 1000;
+    config->maxFramerateDenominator = 1000;
+    config->maxBitrateKbps = (int32_t) manager->app->settings->stream_bitrate_kbps;
 }
 
 static void session_connected(IHS_Session *session, void *context) {

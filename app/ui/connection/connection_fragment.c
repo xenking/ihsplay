@@ -27,6 +27,8 @@ static void conn_obj_created(lv_fragment_t *self, lv_obj_t *obj);
 
 static void conn_obj_will_del(lv_fragment_t *self, lv_obj_t *obj);
 
+static bool conn_event(lv_fragment_t *self, int code, void *data);
+
 static void session_started(const IHS_HostInfo *host, const IHS_SessionInfo *info, void *context);
 
 static void session_start_failed(const IHS_HostInfo *host, IHS_StreamingResult result, void *context);
@@ -44,6 +46,7 @@ const lv_fragment_class_t connection_fragment_class = {
         .create_obj_cb = conn_create_obj,
         .obj_created_cb = conn_obj_created,
         .obj_will_delete_cb = conn_obj_will_del,
+        .event_cb = conn_event,
         .instance_size = sizeof(connection_fragment_t)
 };
 
@@ -78,9 +81,20 @@ static void conn_obj_created(lv_fragment_t *self, lv_obj_t *obj) {
 }
 
 static void conn_obj_will_del(lv_fragment_t *self, lv_obj_t *obj) {
+    (void) obj;
     connection_fragment_t *fragment = (connection_fragment_t *) self;
     host_manager_t *hosts_manager = fragment->app->host_manager;
     host_manager_unregister_listener(hosts_manager, &conn_host_listener);
+}
+
+static bool conn_event(lv_fragment_t *self, int code, void *data) {
+    (void) data;
+    connection_fragment_t *fragment = (connection_fragment_t *) self;
+    if (code == APP_UI_NAV_BACK) {
+        app_ui_pop_top_fragment(fragment->app->ui);
+        return true;
+    }
+    return false;
 }
 
 void connection_fragment_set_title(lv_fragment_t *self, const char *title) {

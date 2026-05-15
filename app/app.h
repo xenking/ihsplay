@@ -16,6 +16,8 @@ typedef struct input_manager_t input_manager_t;
 
 typedef struct app_t {
     bool running;
+    bool debug_autostart_stream;
+    bool debug_autostart_requested;
     SDL_threadID main_thread_id;
     app_ui_t *ui;
     app_settings_t *settings;

@@ -40,6 +40,8 @@ static int video_submit(IHS_Session *session, IHS_Buffer *data, IHS_StreamVideoF
 
 static int video_set_capture_size(IHS_Session *session, int width, int height, void *context);
 
+static void video_apply_display_area(stream_media_session_t *media_session);
+
 static const IHS_StreamAudioCallbacks audio_callbacks = {
         .start = audio_start,
         .stop = audio_stop,
@@ -65,6 +67,8 @@ stream_media_session_t *stream_media_create(stream_manager_t *manager) {
 }
 
 void stream_media_destroy(stream_media_session_t *media_session) {
+    audio_stop(NULL, media_session);
+    video_stop(NULL, media_session);
     SS4S_PlayerClose(media_session->player);
     SDL_DestroyMutex(media_session->lock);
     free(media_session);
@@ -74,7 +78,9 @@ void stream_media_set_viewport_size(stream_media_session_t *media_session, int w
     SDL_LockMutex(media_session->lock);
     media_session->viewport_width = width;
     media_session->viewport_height = height;
+    SS4S_PlayerSetViewportSize(media_session->player, width, height);
     SDL_UnlockMutex(media_session->lock);
+    video_apply_display_area(media_session);
 }
 
 void stream_media_set_overlay_height(stream_media_session_t *media_session, int height) {
@@ -154,18 +160,42 @@ static int audio_start(IHS_Session *session, const IHS_StreamAudioConfig *config
 static void audio_stop(IHS_Session *session, void *context) {
     (void) session;
     stream_media_session_t *media_session = (stream_media_session_t *) context;
+    SDL_LockMutex(media_session->lock);
+    OpusMSDecoder *opus_decoder = media_session->opus_decoder;
+    int16_t *pcm_buffer = media_session->pcm_buffer;
+    media_session->opus_decoder = NULL;
+    media_session->pcm_buffer = NULL;
+    media_session->pcm_buffer_size = 0;
+    media_session->pcm_unit_size = 0;
+    SDL_UnlockMutex(media_session->lock);
+
+    commons_log_info("Media", "Audio stop.");
     SS4S_PlayerAudioClose(media_session->player);
-    opus_multistream_decoder_destroy(media_session->opus_decoder);
-    free(media_session->pcm_buffer);
+    if (opus_decoder != NULL) {
+        opus_multistream_decoder_destroy(opus_decoder);
+    }
+    free(pcm_buffer);
 }
 
 static int audio_submit(IHS_Session *session, IHS_Buffer *data, void *context) {
     (void) session;
     stream_media_session_t *media_session = (stream_media_session_t *) context;
+    SDL_LockMutex(media_session->lock);
+    if (media_session->opus_decoder == NULL || media_session->pcm_buffer == NULL) {
+        SDL_UnlockMutex(media_session->lock);
+        return SS4S_AUDIO_FEED_NOT_READY;
+    }
     int decode_len = opus_multistream_decode(media_session->opus_decoder, data->data + data->offset, data->size,
                                              media_session->pcm_buffer, media_session->pcm_buffer_size, 0);
-    return SS4S_PlayerAudioFeed(media_session->player, (const unsigned char *) media_session->pcm_buffer,
-                                media_session->pcm_unit_size * decode_len);
+    if (decode_len < 0) {
+        SDL_UnlockMutex(media_session->lock);
+        commons_log_warn("Media", "Audio decode failed: %d", decode_len);
+        return -1;
+    }
+    int ret = SS4S_PlayerAudioFeed(media_session->player, (const unsigned char *) media_session->pcm_buffer,
+                                   media_session->pcm_unit_size * decode_len);
+    SDL_UnlockMutex(media_session->lock);
+    return ret;
 }
 
 static int video_start(IHS_Session *session, const IHS_StreamVideoConfig *config, void *context) {
@@ -191,8 +221,13 @@ static int video_start(IHS_Session *session, const IHS_StreamVideoConfig *config
             .height = (int) config->height,
     };
     media_session->video_info = info;
+    SS4S_PlayerSetViewportSize(media_session->player, media_session->viewport_width, media_session->viewport_height);
     SDL_UnlockMutex(media_session->lock);
-    return SS4S_PlayerVideoOpen(media_session->player, &info);
+    SS4S_VideoOpenResult rc = SS4S_PlayerVideoOpen(media_session->player, &info);
+    if (rc == SS4S_VIDEO_OPEN_OK) {
+        video_apply_display_area(media_session);
+    }
+    return rc;
 }
 
 static void video_stop(IHS_Session *session, void *context) {
@@ -205,6 +240,7 @@ static int video_submit(IHS_Session *session, IHS_Buffer *data, IHS_StreamVideoF
     (void) session;
     stream_media_session_t *media_session = (stream_media_session_t *) context;
     SS4S_VideoFeedFlags sflgs = 0;
+    bool display_area_changed = false;
     if (flags & IHS_StreamVideoFrameKeyFrame) {
         SDL_LockMutex(media_session->lock);
         sflgs = SS4S_VIDEO_FEED_DATA_KEYFRAME;
@@ -237,10 +273,27 @@ static int video_submit(IHS_Session *session, IHS_Buffer *data, IHS_StreamVideoF
             media_session->video_info.width = dimension.width;
             media_session->video_info.height = dimension.height;
             SS4S_PlayerVideoSizeChanged(media_session->player, dimension.width, dimension.height);
+            display_area_changed = true;
         }
         SDL_UnlockMutex(media_session->lock);
+        if (display_area_changed) {
+            video_apply_display_area(media_session);
+        }
     }
-    return SS4S_PlayerVideoFeed(media_session->player, data->data + data->offset, data->size, sflgs);
+    const SS4S_VideoFeedResult feed_result = SS4S_PlayerVideoFeed(media_session->player, data->data + data->offset,
+                                                                  data->size, sflgs);
+    switch (feed_result) {
+        case SS4S_VIDEO_FEED_OK:
+        case SS4S_VIDEO_FEED_NOT_READY:
+            return IHS_StreamVideoSubmitOK;
+        case SS4S_VIDEO_FEED_REQUEST_KEYFRAME:
+            commons_log_debug("Media", "Video decoder requested keyframe");
+            return IHS_StreamVideoSubmitReportLost;
+        case SS4S_VIDEO_FEED_ERROR:
+        default:
+            commons_log_error("Media", "Video decoder feed failed: %d", feed_result);
+            return IHS_StreamVideoSubmitError;
+    }
 }
 
 static int video_set_capture_size(IHS_Session *session, int width, int height, void *context) {
@@ -248,4 +301,31 @@ static int video_set_capture_size(IHS_Session *session, int width, int height, v
     stream_media_session_t *media_session = (stream_media_session_t *) context;
     stream_manager_set_capture_size(media_session->manager, width, height);
     return 0;
+}
+
+static void video_apply_display_area(stream_media_session_t *media_session) {
+    SS4S_VideoRect src;
+    SS4S_VideoRect dst;
+
+    SDL_LockMutex(media_session->lock);
+    if (media_session->viewport_width <= 0 || media_session->viewport_height <= 0 ||
+        media_session->video_info.width <= 0 || media_session->video_info.height <= 0) {
+        SDL_UnlockMutex(media_session->lock);
+        return;
+    }
+
+    src.x = 0;
+    src.y = 0;
+    src.width = media_session->video_info.width;
+    src.height = media_session->video_info.height;
+    dst.x = 0;
+    dst.y = 0;
+    dst.width = media_session->viewport_width;
+    dst.height = media_session->viewport_height;
+    SDL_UnlockMutex(media_session->lock);
+
+    if (SS4S_PlayerVideoSetDisplayArea(media_session->player, &src, &dst)) {
+        commons_log_info("Media", "Video display area src=%dx%d dst=%dx%d",
+                         src.width, src.height, dst.width, dst.height);
+    }
 }

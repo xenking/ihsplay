@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include <lvgl.h>
+#include <string.h>
 
 #include "app.h"
 #include "config.h"
@@ -37,6 +38,16 @@ static bool use_windowed();
 
 static void configure_sdl_hints();
 
+static void resolve_display_size(int display_index, int *width, int *height);
+
+static void debug_log_sdl_event(const SDL_Event *event, bool intercept_by_stream);
+
+static const char *debug_sdl_event_name(Uint32 type);
+
+static const char *debug_sdl_button_name(Uint8 button);
+
+static const char *debug_sdl_axis_name(Uint8 axis);
+
 int main(int argc, char *argv[]) {
     logging_init();
     configure_sdl_hints();
@@ -73,16 +84,15 @@ int main(int argc, char *argv[]) {
     lv_dir_focus_register();
 
     int w = 1920, h = 1080;
-    SDL_DisplayMode mode;
-    SDL_GetDisplayMode(0, 0, &mode);
-    /* Get display size. Fallback to 1920x1080 if failed. */
-    if (mode.w > 0 && mode.h > 0) {
-        w = mode.w;
-        h = mode.h;
-    }
+    resolve_display_size(0, &w, &h);
     Uint32 fullscreen_flag;
 #ifdef TARGET_WEBOS
-    fullscreen_flag = SDL_WINDOW_FULLSCREEN;
+    /*
+     * webOS TV composites native app graphics at app resolution (normally
+     * 1920x1080) and scales that surface to the panel. Exclusive fullscreen can
+     * leave the app/video in the top-left with black around it on some TVs.
+     */
+    fullscreen_flag = SDL_WINDOW_FULLSCREEN_DESKTOP;
 #elif IHSPLAY_FEATURE_FORCE_FULLSCREEN
     fullscreen_flag = SDL_WINDOW_FULLSCREEN_DESKTOP;
 #else
@@ -95,9 +105,26 @@ int main(int argc, char *argv[]) {
         fullscreen_flag = SDL_WINDOW_FULLSCREEN_DESKTOP;
     }
 #endif
-    /* Caveat: Don't use SDL_WINDOW_FULLSCREEN_DESKTOP on webOS. On older platforms it's not supported. */
     SDL_Window *window = SDL_CreateWindow("IHSplay", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h,
                                           SDL_WINDOW_ALLOW_HIGHDPI | fullscreen_flag);
+    if (window == NULL) {
+        commons_log_warn("SDL", "CreateWindow failed with flags=0x%x size=%dx%d: %s", fullscreen_flag, w, h,
+                         SDL_GetError());
+#ifdef TARGET_WEBOS
+        fullscreen_flag = SDL_WINDOW_FULLSCREEN;
+        window = SDL_CreateWindow("IHSplay", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, w, h,
+                                  SDL_WINDOW_ALLOW_HIGHDPI | fullscreen_flag);
+#endif
+    }
+    if (window == NULL) {
+        commons_log_fatal("SDL", "CreateWindow failed: %s", SDL_GetError());
+        return 1;
+    }
+    SDL_SetWindowFullscreen(window, fullscreen_flag);
+    int actual_w = 0, actual_h = 0;
+    SDL_GetWindowSize(window, &actual_w, &actual_h);
+    commons_log_info("SDL", "Window requested=%dx%d actual=%dx%d flags=0x%x", w, h, actual_w, actual_h,
+                     SDL_GetWindowFlags(window));
     SS4S_PostInit(argc, argv);
 
     lv_disp_t *disp = app_lv_disp_init(window);
@@ -149,12 +176,16 @@ static void process_events() {
             case SDL_MOUSEMOTION:
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP:
+            case SDL_MOUSEWHEEL:
             case SDL_CONTROLLERAXISMOTION:
             case SDL_CONTROLLERBUTTONDOWN:
             case SDL_CONTROLLERBUTTONUP:
             case SDL_CONTROLLERDEVICEADDED:
-            case SDL_CONTROLLERDEVICEREMOVED: {
+            case SDL_CONTROLLERDEVICEREMOVED:
+            case SDL_CONTROLLERDEVICEREMAPPED:
+            case SDL_CONTROLLERSENSORUPDATE: {
                 bool intercept_by_stream = stream_manager_intercept_event(app->stream_manager, &event);
+                debug_log_sdl_event(&event, intercept_by_stream);
                 if (!intercept_by_stream) {
                     app_sdl_input_event(app, &event);
                 }
@@ -169,6 +200,18 @@ static void process_events() {
             }
             case SDL_APP_DIDENTERFOREGROUND: {
                 lv_obj_invalidate(lv_scr_act());
+                break;
+            }
+            case SDL_WINDOWEVENT: {
+                switch (event.window.event) {
+                    case SDL_WINDOWEVENT_RESIZED:
+                    case SDL_WINDOWEVENT_SIZE_CHANGED:
+                        commons_log_info("SDL", "Window resized to %dx%d", event.window.data1, event.window.data2);
+                        app_ui_resized(app->ui, event.window.data1, event.window.data2);
+                        break;
+                    default:
+                        break;
+                }
                 break;
             }
             case SDL_QUIT: {
@@ -233,4 +276,154 @@ static void configure_sdl_hints() {
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+}
+
+static void resolve_display_size(int display_index, int *width, int *height) {
+    SDL_DisplayMode mode;
+    if (SDL_GetCurrentDisplayMode(display_index, &mode) == 0 && mode.w > 0 && mode.h > 0) {
+        *width = mode.w;
+        *height = mode.h;
+        commons_log_info("SDL", "Current display mode %dx%d@%d", mode.w, mode.h, mode.refresh_rate);
+        return;
+    }
+    if (SDL_GetDesktopDisplayMode(display_index, &mode) == 0 && mode.w > 0 && mode.h > 0) {
+        *width = mode.w;
+        *height = mode.h;
+        commons_log_info("SDL", "Desktop display mode %dx%d@%d", mode.w, mode.h, mode.refresh_rate);
+        return;
+    }
+    SDL_Rect bounds;
+    if (SDL_GetDisplayBounds(display_index, &bounds) == 0 && bounds.w > 0 && bounds.h > 0) {
+        *width = bounds.w;
+        *height = bounds.h;
+        commons_log_info("SDL", "Display bounds %dx%d", bounds.w, bounds.h);
+        return;
+    }
+    commons_log_warn("SDL", "Failed to resolve display size, using fallback %dx%d", *width, *height);
+}
+
+static void debug_log_sdl_event(const SDL_Event *event, bool intercept_by_stream) {
+    static Uint32 last_axis_log = 0;
+    static Uint32 last_sensor_log = 0;
+    static Uint32 last_mouse_motion_log = 0;
+    Uint32 now = SDL_GetTicks();
+
+    switch (event->type) {
+        case SDL_CONTROLLERAXISMOTION:
+            if (SDL_abs(event->caxis.value) < 8000) {
+                return;
+            }
+            if (now - last_axis_log < 250) {
+                return;
+            }
+            last_axis_log = now;
+            commons_log_info("SDL.Event",
+                             "%s which=%d axis=%u(%s) value=%d intercept=%d active=%d",
+                             debug_sdl_event_name(event->type), event->caxis.which, event->caxis.axis,
+                             debug_sdl_axis_name(event->caxis.axis), event->caxis.value, intercept_by_stream,
+                             stream_manager_is_active(app->stream_manager));
+            return;
+        case SDL_CONTROLLERSENSORUPDATE:
+            if (!stream_manager_is_active(app->stream_manager)) {
+                return;
+            }
+            if (now - last_sensor_log < 500) {
+                return;
+            }
+            last_sensor_log = now;
+            commons_log_debug("SDL.Event",
+                              "%s which=%d sensor=%d data=%.03f,%.03f,%.03f intercept=%d active=%d",
+                              debug_sdl_event_name(event->type), event->csensor.which, event->csensor.sensor,
+                              event->csensor.data[0], event->csensor.data[1], event->csensor.data[2],
+                              intercept_by_stream, stream_manager_is_active(app->stream_manager));
+            return;
+        case SDL_MOUSEMOTION:
+            if (now - last_mouse_motion_log < 500) {
+                return;
+            }
+            last_mouse_motion_log = now;
+            commons_log_debug("SDL.Event",
+                              "%s x=%d y=%d xrel=%d yrel=%d intercept=%d active=%d",
+                              debug_sdl_event_name(event->type), event->motion.x, event->motion.y,
+                              event->motion.xrel, event->motion.yrel, intercept_by_stream,
+                              stream_manager_is_active(app->stream_manager));
+            return;
+        case SDL_CONTROLLERBUTTONDOWN:
+        case SDL_CONTROLLERBUTTONUP:
+            commons_log_info("SDL.Event",
+                             "%s which=%d button=%u(%s) state=%u intercept=%d active=%d",
+                             debug_sdl_event_name(event->type), event->cbutton.which, event->cbutton.button,
+                             debug_sdl_button_name(event->cbutton.button), event->cbutton.state, intercept_by_stream,
+                             stream_manager_is_active(app->stream_manager));
+            return;
+        case SDL_CONTROLLERDEVICEADDED:
+        case SDL_CONTROLLERDEVICEREMOVED:
+        case SDL_CONTROLLERDEVICEREMAPPED:
+            commons_log_info("SDL.Event", "%s which=%d intercept=%d active=%d",
+                             debug_sdl_event_name(event->type), event->cdevice.which, intercept_by_stream,
+                             stream_manager_is_active(app->stream_manager));
+            return;
+        case SDL_KEYDOWN:
+        case SDL_KEYUP:
+            commons_log_info("SDL.Event", "%s scancode=%d sym=%d state=%u repeat=%u intercept=%d active=%d",
+                             debug_sdl_event_name(event->type), event->key.keysym.scancode, event->key.keysym.sym,
+                             event->key.state, event->key.repeat, intercept_by_stream,
+                             stream_manager_is_active(app->stream_manager));
+            return;
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+            commons_log_info("SDL.Event", "%s button=%u state=%u x=%d y=%d intercept=%d active=%d",
+                             debug_sdl_event_name(event->type), event->button.button, event->button.state,
+                             event->button.x, event->button.y, intercept_by_stream,
+                             stream_manager_is_active(app->stream_manager));
+            return;
+        case SDL_MOUSEWHEEL:
+            commons_log_info("SDL.Event", "%s x=%d y=%d direction=%u intercept=%d active=%d",
+                             debug_sdl_event_name(event->type), event->wheel.x, event->wheel.y,
+                             event->wheel.direction, intercept_by_stream,
+                             stream_manager_is_active(app->stream_manager));
+            return;
+    }
+}
+
+static const char *debug_sdl_button_name(Uint8 button) {
+    const char *name = SDL_GameControllerGetStringForButton((SDL_GameControllerButton) button);
+    return name != NULL ? name : "?";
+}
+
+static const char *debug_sdl_axis_name(Uint8 axis) {
+    const char *name = SDL_GameControllerGetStringForAxis((SDL_GameControllerAxis) axis);
+    return name != NULL ? name : "?";
+}
+
+static const char *debug_sdl_event_name(Uint32 type) {
+    switch (type) {
+        case SDL_KEYUP:
+            return "KEYUP";
+        case SDL_KEYDOWN:
+            return "KEYDOWN";
+        case SDL_MOUSEMOTION:
+            return "MOUSEMOTION";
+        case SDL_MOUSEBUTTONDOWN:
+            return "MOUSEBUTTONDOWN";
+        case SDL_MOUSEBUTTONUP:
+            return "MOUSEBUTTONUP";
+        case SDL_MOUSEWHEEL:
+            return "MOUSEWHEEL";
+        case SDL_CONTROLLERAXISMOTION:
+            return "CONTROLLERAXISMOTION";
+        case SDL_CONTROLLERBUTTONDOWN:
+            return "CONTROLLERBUTTONDOWN";
+        case SDL_CONTROLLERBUTTONUP:
+            return "CONTROLLERBUTTONUP";
+        case SDL_CONTROLLERDEVICEADDED:
+            return "CONTROLLERDEVICEADDED";
+        case SDL_CONTROLLERDEVICEREMOVED:
+            return "CONTROLLERDEVICEREMOVED";
+        case SDL_CONTROLLERDEVICEREMAPPED:
+            return "CONTROLLERDEVICEREMAPPED";
+        case SDL_CONTROLLERSENSORUPDATE:
+            return "CONTROLLERSENSORUPDATE";
+    }
+    return "UNKNOWN";
 }

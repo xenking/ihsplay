@@ -55,7 +55,7 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
 
 static void obj_created(lv_fragment_t *self, lv_obj_t *obj) {
     settings_fragment *fragment = (settings_fragment *) self;
-    lv_fragment_t *f = lv_fragment_create(&settings_basic_fragment_class, NULL);
+    lv_fragment_t *f = app_ui_create_fragment(fragment->app->ui, &settings_basic_fragment_class, NULL);
     lv_fragment_manager_replace(self->child_manager, f, &fragment->content);
 }
 
