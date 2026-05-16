@@ -294,3 +294,24 @@ Strategic input captured in `docs/sc2-review/review-readiness-20260516.md`:
 - consider deleting/fencing generic SDL GameController/synthetic paths;
 - consider replaying minimal patches onto clean `h4de5/ihsplay`;
 - consider borrowing Aurora/moonlight-tv webOS media ideas, but not as a drop-in Steam Remote Play replacement.
+
+## Research review fixes — 2026-05-16
+
+Applied directive from:
+
+- `docs/sc2-review/chatgpt-pro-research-review-20260516.md`
+
+Implemented:
+
+- side-effect-free native SteamHID UI count using active-open count / no-probe idle enumeration;
+- stricter `RequestFullReport` state validation (`len == 54 && first == 0x42`);
+- video packet-window high-watermark reset before hard overflow;
+- keyframe/data-lost reason logging;
+- startup video metrics in verifier: high-watermark resets, first keyframe, first submitted frame, keyframe reasons;
+- verifier/unit/source smoke updates.
+
+Still requires live validation:
+
+- target `overflow=0` on UI/status style run;
+- no active-stream candidate/probe logs from UI count;
+- 3x lifecycle/reconnect/audio pass.

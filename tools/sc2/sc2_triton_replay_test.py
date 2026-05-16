@@ -249,24 +249,33 @@ def check_native_provider_sources(root: Path) -> bool:
     steam_common = root / "core/src/hid/steam/src/steam_hid_common.h"
     steam_device = root / "core/src/hid/steam/src/steam_hid_device.c"
     steam_enum = root / "core/src/hid/steam/src/steam_hid_enumerator.c"
+    steam_provider = root / "core/src/hid/steam/src/steam_hid_provider.c"
+    data_channel = root / "core/src/session/channels/ch_data.c"
+    video_channel = root / "core/src/session/channels/video/ch_data_video.c"
     input_manager = root / "app/backend/input_manager.c"
     stream_manager = root / "app/backend/stream/stream_manager.c"
     top_cmake = root / "CMakeLists.txt"
     hid_cmake = root / "core/src/hid/CMakeLists.txt"
     texts = {p: p.read_text(errors="replace") if p.exists() else "" for p in [
-        steam_header, steam_common, steam_device, steam_enum, input_manager, stream_manager, top_cmake, hid_cmake
+        steam_header, steam_common, steam_device, steam_enum, steam_provider, data_channel, video_channel,
+        input_manager, stream_manager, top_cmake, hid_cmake
     ]}
     ok = (
         "IHS_HIDProviderSteamCreate" in texts[steam_header]
         and "steam://hidapi/" in texts[steam_common]
         and "SDL_hid_enumerate" in texts[steam_enum]
+        and "SteamHIDEnumerateNoProbe" in texts[steam_enum]
+        and "activeOpenCount" in texts[steam_provider]
         and "candidate path=" in texts[steam_enum]
         and "selected reason=" in texts[steam_enum]
         and "SDL_hid_send_feature_report" in texts[steam_device]
         and "SDL_hid_get_feature_report" in texts[steam_device]
         and "SDL_hid_read_timeout" in texts[steam_device]
+        and "state_valid" in texts[steam_device]
         and "lizard off sent" in texts[steam_device]
         and "IHS_HIDDeviceReportAddFull" in texts[steam_device]
+        and "high-watermark reset/request keyframe" in texts[data_channel]
+        and "Startup first keyframe" in texts[video_channel]
         and "suppressing SDL duplicate for native Steam HID" in texts[input_manager]
         and "input_manager_get_steam_hid_provider" in texts[stream_manager]
         and texts[stream_manager].find("input_manager_get_steam_hid_provider") <

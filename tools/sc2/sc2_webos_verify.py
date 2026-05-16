@@ -83,6 +83,11 @@ class WebOSLogSummary:
     video_startup_keyframe_preflight: int
     video_leading_fragment_drops: int
     video_leading_fragment_last_since_ms: int
+    video_high_watermark_resets: int
+    video_high_watermark_last_since_ms: int
+    video_first_keyframe_ms: int
+    video_first_submit_ms: int
+    video_keyframe_request_reasons: dict[str, int]
     input_tail: list[str]
 
 
@@ -148,6 +153,10 @@ def compact_tail(lines: list[str], limit: int = 60) -> list[str]:
         "Send input reports",
         "Frames window overflow",
         "packet window overflow",
+        "high-watermark reset",
+        "request keyframe/data lost",
+        "Startup first keyframe",
+        "Startup first submitted frame",
         "Change state to STOPPED",
         "Segmentation fault",
         "abort",
@@ -191,6 +200,11 @@ def summarize_webos(tv_dir: Path) -> WebOSLogSummary:
             hid_remote_bytes_last = int(m.group(2))
     video_leading_fragment_drops = 0
     video_leading_fragment_last_since_ms = 0
+    video_high_watermark_resets = 0
+    video_high_watermark_last_since_ms = 0
+    video_first_keyframe_ms = 0
+    video_first_submit_ms = 0
+    video_keyframe_request_reasons: dict[str, int] = {}
     for line in lines:
         if "Video channel drop leading fragment" not in line:
             continue
@@ -199,6 +213,25 @@ def summarize_webos(tv_dir: Path) -> WebOSLogSummary:
             continue
         video_leading_fragment_drops = int(m.group(1))
         video_leading_fragment_last_since_ms = int(m.group(2))
+    for line in lines:
+        if "Video channel high-watermark reset/request keyframe" in line:
+            m = re.search(r"total=(\d+).*?since_start_ms=(\d+)", line)
+            if m:
+                video_high_watermark_resets = int(m.group(1))
+                video_high_watermark_last_since_ms = int(m.group(2))
+            continue
+        m = re.search(r"Startup first keyframe .*?since_video_start_ms=(\d+)", line)
+        if m:
+            video_first_keyframe_ms = int(m.group(1))
+            continue
+        m = re.search(r"Startup first submitted frame .*?since_video_start_ms=(\d+)", line)
+        if m:
+            video_first_submit_ms = int(m.group(1))
+            continue
+        m = re.search(r"Video channel request keyframe/data lost reason=([a-zA-Z0-9_:-]+)", line)
+        if m:
+            reason = m.group(1)
+            video_keyframe_request_reasons[reason] = video_keyframe_request_reasons.get(reason, 0) + 1
     steam_hid_open = sum(
         "SteamHID" in l and ("open path=steam://" in l or ("open backend=hidapi" in l and "remote=steam://" in l))
         for l in lines
@@ -256,6 +289,11 @@ def summarize_webos(tv_dir: Path) -> WebOSLogSummary:
         video_startup_keyframe_preflight=sum("Startup keyframe preflight" in l for l in lines),
         video_leading_fragment_drops=video_leading_fragment_drops,
         video_leading_fragment_last_since_ms=video_leading_fragment_last_since_ms,
+        video_high_watermark_resets=video_high_watermark_resets,
+        video_high_watermark_last_since_ms=video_high_watermark_last_since_ms,
+        video_first_keyframe_ms=video_first_keyframe_ms,
+        video_first_submit_ms=video_first_submit_ms,
+        video_keyframe_request_reasons=video_keyframe_request_reasons,
         input_tail=compact_tail(lines),
     )
 
@@ -464,7 +502,10 @@ def print_human(summary: VerifySummary) -> None:
         f"active_buttons={w.controller_button_events_active} active_axes={w.controller_axis_events_active} "
         f"inactive_buttons={w.controller_button_events_inactive} inactive_axes={w.controller_axis_events_inactive} "
         f"overflow={w.stream_overflows} keyframe_preflight={w.video_startup_keyframe_preflight} "
-        f"leading_fragments={w.video_leading_fragment_drops} leading_last_ms={w.video_leading_fragment_last_since_ms}"
+        f"leading_fragments={w.video_leading_fragment_drops} leading_last_ms={w.video_leading_fragment_last_since_ms} "
+        f"highwm_resets={w.video_high_watermark_resets} highwm_last_ms={w.video_high_watermark_last_since_ms} "
+        f"first_keyframe_ms={w.video_first_keyframe_ms} first_submit_ms={w.video_first_submit_ms} "
+        f"keyframe_reasons={','.join(f'{k}:{v}' for k, v in sorted(w.video_keyframe_request_reasons.items()))}"
     )
     print(
         "HOST_SUMMARY\t"
