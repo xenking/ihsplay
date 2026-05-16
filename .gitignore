@@ -89,3 +89,4 @@ _deps
 build/
 dist/
 .sc2-win-captures/
+.grepai/

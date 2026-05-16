@@ -103,6 +103,11 @@ size_t input_manager_sdl_gamepad_count(const input_manager_t *manager) {
     return array_list_size(&manager->controllers);
 }
 
+size_t input_manager_gamepad_count(const input_manager_t *manager) {
+    return input_manager_sdl_gamepad_count(manager) +
+           IHS_HIDProviderSteamConnectedCount(manager->steam_hid_provider);
+}
+
 void input_manager_ignore_next_mouse_movement(input_manager_t *manager) {
     manager->ignore_next_mouse_movement = true;
 }

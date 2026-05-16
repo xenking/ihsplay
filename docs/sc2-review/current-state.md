@@ -226,3 +226,71 @@ Audit conclusion:
 - changed-state immediate fix makes startup pacing effectively bypassed because raw reports differ every tick;
 - next optimization needs semantic HID diff/mask, not full-report byte compare;
 - remaining visible bug is startup video sync/warmup, not controller mapping.
+
+## Next-fixes code pass — 2026-05-16
+
+Report: `docs/sc2-review/next-fixes-20260516.md`.
+
+Implemented per `/Users/xenking/Downloads/ihsplay-sc2-codex-next-fixes-report.md`:
+- baseline lock doc added;
+- `DeviceRequestFullReport()` now prefers latest `0x42 len=54` state report over latest non-state report;
+- RemoteHID telemetry resets at control-channel init and is mutex-protected;
+- video startup now logs/requests the first keyframe explicitly while preserving 1000 ms throttle and window 2048;
+- `webos-verify --no-pcap-required` prints `SKIP` for intentionally absent pcap in source-log review bundles.
+
+Verification passed:
+- `git diff --check -- . ':!core'`;
+- `cd core && git diff --check`;
+- `python3 -m py_compile tools/sc2/*.py tools/debug/*.py`;
+- `./tools/sc2/sc2_pipeline.py triton-replay-test`;
+- `./tools/sc2/sc2_pipeline.py core-test` — 14/14;
+- `./tools/sc2/sc2_pipeline.py build-ipk` — IPK sha256 `0703a9f46e2843e563145b531debfd0772397bd1fb437416630284c249933660`.
+
+Follow-up live patch:
+- moved startup keyframe request to immediate `DataStart()` preflight;
+- rebuilt IPK sha256 `ff1a75bd303cdd099bcc2d9ce6a79ee41e0ce83b1be609a54e7368cc895481a4`.
+
+Latest live result:
+- Report: `docs/sc2-review/nextfix-preflight-live-20260516-172044.md`;
+- Capture: `/tmp/sc2-nextfix-preflight-20260516-172044-local`;
+- verifier `RESULT OK`;
+- user confirms controller input works after readiness gate;
+- startup hitch about 200 ms;
+- stream overflows `0`, crash/stop `0`;
+- `steam://` selected/opened, first raw report `len=54 first=42`;
+- `HID_RAW_RATE=271`, `HID_TX_RATE=271`, `HID_DROPPED_BY_PACING=0`;
+- `data_flowing=1`, zombie/read-failure count `0`.
+
+Next: 3x reconnect/audio lifecycle before PR/MR.
+
+## UI/status live capture — 2026-05-16 17:53
+
+Report: `docs/sc2-review/nextfix-ui-live-20260516-175353.md`.
+
+Result:
+- verifier `RESULT OK`;
+- user confirms ihsplay launcher now shows native SC2 as connected gamepad;
+- user confirms remote input works;
+- audio OK;
+- startup still froze about 1 second.
+
+Key evidence:
+- capture: `/tmp/sc2-nextfix-ui-overflow-20260516-175353-local`;
+- IPK sha256: `42ba5ca501ff13fb258ebb959faa7d8ed625ec766cd8bec28b5711f93444b65a`;
+- `steam://` selected/opened;
+- first raw report `len=54 first=42`;
+- WinPC `SteamControllerInput=1` and `Data is flowing=1`;
+- zombie/read-failure count `0`;
+- `HID_RAW_RATE=270`, `HID_TX_RATE=270`, `HID_DROPPED_BY_PACING=0`;
+- packet/window overflows `1`.
+
+Interpretation:
+- input correctness and UI status are good;
+- remaining hardening target is startup video/control pressure;
+- current branch is ready for ChatGPT Pro review, not PR/MR merge review.
+
+Strategic input captured in `docs/sc2-review/review-readiness-20260516.md`:
+- user is OK with a SC2-only, LG webOS-only, Steam Remote Play-only fork;
+- consider deleting/fencing generic SDL GameController/synthetic paths;
+- consider replaying minimal patches onto clean `h4de5/ihsplay`;
+- consider borrowing Aurora/moonlight-tv webOS media ideas, but not as a drop-in Steam Remote Play replacement.

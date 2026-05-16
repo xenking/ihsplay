@@ -323,6 +323,11 @@ def cmd_triton_replay_test(args: argparse.Namespace) -> int:
     return run(" ".join(cmd), check=False).returncode
 
 
+def cmd_webos_verify_unit_test(args: argparse.Namespace) -> int:
+    return run(f"python3 {shlex.quote(str(IHSPLAY / 'tools/sc2/sc2_webos_verify_unit_test.py'))}",
+               check=False).returncode
+
+
 def cmd_build_ipk(args: argparse.Namespace) -> int:
     build = Path(args.build_dir)
     log = Path(str(build) + ".log")
@@ -512,11 +517,13 @@ def main(argv: list[str]) -> int:
     p.add_argument("root")
     p.add_argument("--reference", default="/tmp/sc2-ref-20260515-192744-local")
     p.add_argument("--client-ip", default=DEFAULT_CLIENT_IP)
+    p.add_argument("--no-pcap-required", action="store_true")
     p.add_argument("--quiet", action="store_true")
     p.set_defaults(func=lambda a: run(
         f"python3 {shlex.quote(str(IHSPLAY / 'tools/sc2/sc2_webos_verify.py'))} "
         f"{shlex.quote(a.root)} --reference {shlex.quote(a.reference)}"
-        + (f" --client-ip {shlex.quote(a.client_ip)}" if a.client_ip else ""),
+        + (f" --client-ip {shlex.quote(a.client_ip)}" if a.client_ip else "")
+        + (" --no-pcap-required" if a.no_pcap_required else ""),
         quiet=a.quiet,
         check=False,
     ).returncode)
@@ -534,6 +541,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--reference", default="/tmp/sc2-ref-20260515-192744-local")
     p.add_argument("--webos-log")
     p.set_defaults(func=cmd_triton_replay_test)
+
+    sub.add_parser("webos-verify-unit-test").set_defaults(func=cmd_webos_verify_unit_test)
 
     sub.add_parser("build-ipk").set_defaults(func=cmd_build_ipk)
 

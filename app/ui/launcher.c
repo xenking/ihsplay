@@ -245,7 +245,7 @@ static void hosts_changed(array_list_t *list, host_manager_hosts_change change_t
 
 static void launcher_gamepads_changed(launcher_fragment *fragment) {
     input_manager_t *manager = fragment->app->input_manager;
-    size_t count = input_manager_sdl_gamepad_count(manager);
+    size_t count = input_manager_gamepad_count(manager);
     lv_obj_t *label = launch_option_get_label(fragment->gamepads);
     if (count == 0) {
         lv_label_set_text(label, "No gamepad connected");

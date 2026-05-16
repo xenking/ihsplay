@@ -39,6 +39,7 @@ class Check:
     ok: bool
     detail: str
     required: bool = True
+    skipped: bool = False
 
 
 @dataclass
@@ -79,6 +80,9 @@ class WebOSLogSummary:
     hid_flood_reports: int
     stream_overflows: int
     crashes_or_stops: int
+    video_startup_keyframe_preflight: int
+    video_leading_fragment_drops: int
+    video_leading_fragment_last_since_ms: int
     input_tail: list[str]
 
 
@@ -113,7 +117,7 @@ class VerifySummary:
 
     @property
     def ok(self) -> bool:
-        return all(c.ok or not c.required for c in self.checks)
+        return all(c.skipped or c.ok or not c.required for c in self.checks)
 
 
 def read(path: Path) -> str:
@@ -185,6 +189,16 @@ def summarize_webos(tv_dir: Path) -> WebOSLogSummary:
         if m:
             hid_remote_messages_last = int(m.group(1))
             hid_remote_bytes_last = int(m.group(2))
+    video_leading_fragment_drops = 0
+    video_leading_fragment_last_since_ms = 0
+    for line in lines:
+        if "Video channel drop leading fragment" not in line:
+            continue
+        m = re.search(r"total=(\d+).*?since_start_ms=(\d+)", line)
+        if not m:
+            continue
+        video_leading_fragment_drops = int(m.group(1))
+        video_leading_fragment_last_since_ms = int(m.group(2))
     steam_hid_open = sum(
         "SteamHID" in l and ("open path=steam://" in l or ("open backend=hidapi" in l and "remote=steam://" in l))
         for l in lines
@@ -239,6 +253,9 @@ def summarize_webos(tv_dir: Path) -> WebOSLogSummary:
         hid_flood_reports=native_queue,
         stream_overflows=sum("Frames window overflow" in l or "packet window overflow" in l for l in lines),
         crashes_or_stops=sum("Change state to STOPPED" in l or "Segmentation fault" in l or " abort" in l for l in lines),
+        video_startup_keyframe_preflight=sum("Startup keyframe preflight" in l for l in lines),
+        video_leading_fragment_drops=video_leading_fragment_drops,
+        video_leading_fragment_last_since_ms=video_leading_fragment_last_since_ms,
         input_tail=compact_tail(lines),
     )
 
@@ -286,7 +303,13 @@ def find_pcap(root: Path) -> Path | None:
     return None
 
 
-def verify(root: Path, *, reference: Path | None, deck_ip: str) -> VerifySummary:
+def source_log_only_bundle(root: Path, pcap_path: Path | None) -> bool:
+    if pcap_path is not None:
+        return False
+    return (root / "README_REVIEW.md").exists() and ((root / "patches").exists() or (root / "source").exists())
+
+
+def verify(root: Path, *, reference: Path | None, deck_ip: str, no_pcap_required: bool = False) -> VerifySummary:
     checks: list[Check] = []
     tv = root / "tv"
     win = root / "winpc"
@@ -381,10 +404,17 @@ def verify(root: Path, *, reference: Path | None, deck_ip: str) -> VerifySummary
         checks.append(Check("WinPC child controller count matches Deck reference",
                             host.child_products == ref_child,
                             f"webos={host.child_products} ref={ref_child}", required=False))
-    checks.append(Check("WinPC SteamControllerInput=1", host.steam_controller_input,
-                        f"SteamControllerInput={int(host.steam_controller_input)}", required=not steam_native))
-    checks.append(Check("WinPC Steam Controller child PID 0x1205", host.steam_v1_child_pid,
-                        f"GameControllerPID tail={host.game_controller_pid_values}", required=not steam_native))
+    if steam_native:
+        checks.append(Check("WinPC native steam:// host input telemetry",
+                            host.data_is_flowing or host.steam_controller_input,
+                            f"SteamControllerInput={int(host.steam_controller_input)} data_flowing={int(host.data_is_flowing)}"))
+        checks.append(Check("WinPC native steam:// child PID optional", True,
+                            f"GameControllerPID tail={host.game_controller_pid_values}", required=False))
+    else:
+        checks.append(Check("WinPC SteamControllerInput=1", host.steam_controller_input,
+                            f"SteamControllerInput={int(host.steam_controller_input)}"))
+        checks.append(Check("WinPC Steam Controller child PID 0x1205", host.steam_v1_child_pid,
+                            f"GameControllerPID tail={host.game_controller_pid_values}"))
     checks.append(Check("WinPC latest session data is flowing or Steam input",
                         host.data_is_flowing or host.steam_controller_input,
                         f"latest_session_data_is_flowing={int(host.data_is_flowing)} latest_session_steam_controller_input={int(host.steam_controller_input)}",
@@ -395,8 +425,13 @@ def verify(root: Path, *, reference: Path | None, deck_ip: str) -> VerifySummary
                         required=False))
 
     pcap_path = find_pcap(root)
+    no_pcap_required = no_pcap_required or source_log_only_bundle(root, pcap_path)
     pcap = pcap_summary(pcap_path, deck_ip) if pcap_path else None
-    checks.append(Check("WinPC pcap exists", pcap is not None, str(pcap_path)))
+    if pcap is None and no_pcap_required:
+        checks.append(Check("WinPC pcap source-log-only mode", True,
+                            "--no-pcap-required or review bundle without pcap", required=False, skipped=True))
+    else:
+        checks.append(Check("WinPC pcap exists", pcap is not None, str(pcap_path)))
     if pcap:
         checks.append(Check("WinPC pcap size", pcap.size > 1_000_000, f"{pcap.size} bytes"))
         if pcap.deck_ip_packets is not None:
@@ -410,7 +445,7 @@ def verify(root: Path, *, reference: Path | None, deck_ip: str) -> VerifySummary
 
 def print_human(summary: VerifySummary) -> None:
     for c in summary.checks:
-        status = "OK" if c.ok else ("WARN" if not c.required else "FAIL")
+        status = "SKIP" if c.skipped else ("OK" if c.ok else ("WARN" if not c.required else "FAIL"))
         print(f"{status}\t{c.name}\t{c.detail}")
     w = summary.webos
     h = summary.host
@@ -428,7 +463,8 @@ def print_human(summary: VerifySummary) -> None:
         f"buttons={w.controller_button_events} axes={w.controller_axis_events} "
         f"active_buttons={w.controller_button_events_active} active_axes={w.controller_axis_events_active} "
         f"inactive_buttons={w.controller_button_events_inactive} inactive_axes={w.controller_axis_events_inactive} "
-        f"overflow={w.stream_overflows}"
+        f"overflow={w.stream_overflows} keyframe_preflight={w.video_startup_keyframe_preflight} "
+        f"leading_fragments={w.video_leading_fragment_drops} leading_last_ms={w.video_leading_fragment_last_since_ms}"
     )
     print(
         "HOST_SUMMARY\t"
@@ -452,11 +488,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument("root", type=Path)
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--client-ip", default=os.environ.get("SC2_CLIENT_IP") or os.environ.get("SC2_TV_HOST") or os.environ.get("SC2_TV"))
+    parser.add_argument("--no-pcap-required", action="store_true",
+                        help="source-log-only/review-bundle mode: report missing WinPC pcap as SKIP, not FAIL")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--summary-out", type=Path)
     args = parser.parse_args(argv)
 
-    summary = verify(args.root, reference=args.reference, deck_ip=args.client_ip)
+    summary = verify(args.root, reference=args.reference, deck_ip=args.client_ip,
+                     no_pcap_required=args.no_pcap_required)
     data = asdict(summary)
     if args.summary_out:
         args.summary_out.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
