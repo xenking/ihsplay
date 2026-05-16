@@ -114,6 +114,40 @@ Current best acceptance evidence:
 
 Do not open PR/MR yet. Current branch is a success baseline for follow-up review loops.
 
+
+## Latest local stabilization code pass — 2026-05-16
+
+No live launch/install/capture was started in this pass.
+
+Report: `docs/sc2-review/stabilization-fixes-20260516.md`.
+
+Key changes after failed paced run:
+- SteamHID pacing is now state-only: only `0x42 len=54` controller-state reports can be paced.
+- Non-state Triton reports pass immediately.
+- All reports pass immediately until host output `Write(...)` is observed; this should preserve the previously working native input path.
+- Steady default is immediate (`IHSPLAY_STEAM_HID_STEADY_HZ=0`) unless explicitly overridden.
+- Video data window stays `2048`; no capacity inflation.
+- Data channel drops leading fragments on an empty window and throttles video lost/keyframe requests.
+- Video channel now gates on keyframes after desync and discards pending partial state on sequence mismatch.
+- Capture pipeline now starts clean by default and writes sidecar markers for TV/WinPC capture scoping.
+- Verifier detects dirty/missed-startup captures and parses the expanded SteamHID telemetry.
+
+Next required validation is a clean live capture after local tests pass.
+
+
+Latest stabilization pass result:
+- Capture: `/tmp/sc2-paced-startup-20260516-061155-local`.
+- User result: startup audio overload and ~10s video freeze still present. Remote controller input does not work.
+- Pacing telemetry works: raw about 271/sec, TX about 114/sec, dropped_by_pacing observed.
+- Acceptance failed. See `stabilization-pass-20260516.md`.
+
+Current ChatGPT Pro directive:
+- `docs/sc2-review/sc2-review-response-2.md` is the active implementation order for this pass.
+- Primary hypothesis: ~270 raw HID reports/sec sent 1:1 through RemoteHID creates startup control/data pressure and contributes to AV corruption/overflows.
+- Current patch adds last-wins paced SteamHID TX: first report immediate, startup 60 Hz, steady 120 Hz, with env overrides.
+- Current patch adds compact SteamHID/control/data telemetry and native-mode verifier criteria.
+- Current patch sends `FRAME_START | FRAME_END` flags with every complete SS4S video frame.
+
 Priority actions:
 1. Harden connect startup:
    - isolate why connect can corrupt/black video/audio for ~30 seconds;
@@ -138,3 +172,57 @@ Priority actions:
 6. Review loop:
    - run several ChatGPT Pro review/audit/debug iterations on the success baseline plus captures;
    - only after that open PR/MR and let Codex/agent review workflows audit branches.
+
+
+## Clean live capture — 2026-05-16 14:46
+
+Report: `docs/sc2-review/live-clean-capture-20260516-144631.md`.
+
+Result:
+- verifier `RESULT OK`;
+- user confirms remote input works;
+- audio OK;
+- only small startup video stall remains;
+- first D-pad Right was missed, later input worked and latency felt better.
+
+Key evidence:
+- clean capture sidecars OK;
+- `steam://` selected/opened;
+- first raw report `len=54 first=42`;
+- WinPC `SteamControllerInput=1` and `Data is flowing=1`;
+- zombie/read-failure count 0;
+- stream packet/window overflows 0;
+- startup had one pre-keyframe drop and one sequence mismatch, both recovered.
+
+Follow-up code fix after capture:
+- changed SteamHID pacing to send changed `0x42 len=54` state reports immediately;
+- pacing now only drops unchanged state repeats;
+- expected to fix missed fast taps during startup pacing.
+
+
+## Edgefix live capture — 2026-05-16 14:59
+
+Report: `docs/sc2-review/edgefix-live-audit-20260516.md`.
+
+Result:
+- verifier `RESULT OK`;
+- user confirms first D-pad Right now registers;
+- rapid taps work;
+- no zалипания/no delayed replay;
+- audio OK;
+- startup has only ~1s splash freeze.
+
+Key evidence:
+- `steam://` selected/opened;
+- first raw report `len=54 first=42`;
+- `SteamControllerInput=1`;
+- `Data is flowing=1`;
+- zombie/read-failure count 0;
+- packet/window overflows 0;
+- startup still has one pre-keyframe drop and 8 leading fragment drops, then recovers.
+
+Audit conclusion:
+- current SC2 input baseline is usable and should be frozen;
+- changed-state immediate fix makes startup pacing effectively bypassed because raw reports differ every tick;
+- next optimization needs semantic HID diff/mask, not full-report byte compare;
+- remaining visible bug is startup video sync/warmup, not controller mapping.

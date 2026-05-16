@@ -239,11 +239,11 @@ static void video_stop(IHS_Session *session, void *context) {
 static int video_submit(IHS_Session *session, IHS_Buffer *data, IHS_StreamVideoFrameFlag flags, void *context) {
     (void) session;
     stream_media_session_t *media_session = (stream_media_session_t *) context;
-    SS4S_VideoFeedFlags sflgs = 0;
+    SS4S_VideoFeedFlags sflgs = SS4S_VIDEO_FEED_DATA_FRAME_START | SS4S_VIDEO_FEED_DATA_FRAME_END;
     bool display_area_changed = false;
     if (flags & IHS_StreamVideoFrameKeyFrame) {
         SDL_LockMutex(media_session->lock);
-        sflgs = SS4S_VIDEO_FEED_DATA_KEYFRAME;
+        sflgs |= SS4S_VIDEO_FEED_DATA_KEYFRAME;
         sps_dimension_t dimension = {0, 0};
         bool dimension_parsed = false;
         switch (media_session->video_info.codec) {
