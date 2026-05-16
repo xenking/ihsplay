@@ -16,6 +16,8 @@ static void framerate_changed(lv_event_t *e);
 
 static void bitrate_changed(lv_event_t *e);
 
+static void hdr_changed(lv_event_t *e);
+
 static void constructor(lv_fragment_t *self, void *arg) {
     basic_fragment *fragment = (basic_fragment *) self;
     fragment->app = ((app_ui_fragment_args_t *) arg)->app;
@@ -44,21 +46,45 @@ static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
         lv_dropdown_set_selected(lv_obj_get_child(resolution, 1), 2);
     }
 
-    lv_obj_t *framerate = settings_select_create(list, "Framerate", "60 FPS\n80 FPS\n120 FPS");
+    lv_obj_t *framerate = settings_select_create(list, "Framerate", "30 FPS\n60 FPS\n80 FPS\n90 FPS\n100 FPS\n120 FPS");
     lv_obj_add_event_cb(lv_obj_get_child(framerate, 1), framerate_changed, LV_EVENT_VALUE_CHANGED, fragment->app);
-    if (fragment->app->settings->stream_framerate == 80) {
-        lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 1);
-    } else if (fragment->app->settings->stream_framerate == 120) {
+    if (fragment->app->settings->stream_framerate == 30) {
+        lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 0);
+    } else if (fragment->app->settings->stream_framerate == 80) {
         lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 2);
+    } else if (fragment->app->settings->stream_framerate == 90) {
+        lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 3);
+    } else if (fragment->app->settings->stream_framerate == 100) {
+        lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 4);
+    } else if (fragment->app->settings->stream_framerate == 120) {
+        lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 5);
+    } else {
+        lv_dropdown_set_selected(lv_obj_get_child(framerate, 1), 1);
     }
 
-    lv_obj_t *bitrate = settings_select_create(list, "Bitrate", "60 Mbps\n45 Mbps\n30 Mbps");
+    lv_obj_t *bitrate = settings_select_create(list, "Bitrate",
+                                               "200 Mbps\n150 Mbps\n120 Mbps\n100 Mbps\n80 Mbps\n60 Mbps\n45 Mbps\n30 Mbps");
     lv_obj_add_event_cb(lv_obj_get_child(bitrate, 1), bitrate_changed, LV_EVENT_VALUE_CHANGED, fragment->app);
-    if (fragment->app->settings->stream_bitrate_kbps == 45000) {
+    if (fragment->app->settings->stream_bitrate_kbps == 200000) {
+        lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 0);
+    } else if (fragment->app->settings->stream_bitrate_kbps == 150000) {
         lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 1);
-    } else if (fragment->app->settings->stream_bitrate_kbps == 30000) {
+    } else if (fragment->app->settings->stream_bitrate_kbps == 120000) {
         lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 2);
+    } else if (fragment->app->settings->stream_bitrate_kbps == 100000) {
+        lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 3);
+    } else if (fragment->app->settings->stream_bitrate_kbps == 80000) {
+        lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 4);
+    } else if (fragment->app->settings->stream_bitrate_kbps == 60000) {
+        lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 5);
+    } else if (fragment->app->settings->stream_bitrate_kbps == 45000) {
+        lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 6);
+    } else {
+        lv_dropdown_set_selected(lv_obj_get_child(bitrate, 1), 7);
     }
+
+    lv_obj_t *hdr = settings_toggle_create(list, "HDR10 / HEVC Main10 request", fragment->app->settings->stream_hdr);
+    lv_obj_add_event_cb(lv_obj_get_child(hdr, 1), hdr_changed, LV_EVENT_VALUE_CHANGED, fragment->app);
 
     settings_select_create(list, "Audio Backend", "Auto");
     settings_select_create(list, "Video Decoder", "Auto");
@@ -86,10 +112,22 @@ static void resolution_changed(lv_event_t *e) {
 static void framerate_changed(lv_event_t *e) {
     app_t *app = lv_event_get_user_data(e);
     switch (lv_dropdown_get_selected(lv_event_get_target(e))) {
+        case 0:
+            app->settings->stream_framerate = 30;
+            break;
         case 1:
-            app->settings->stream_framerate = 80;
+            app->settings->stream_framerate = 60;
             break;
         case 2:
+            app->settings->stream_framerate = 80;
+            break;
+        case 3:
+            app->settings->stream_framerate = 90;
+            break;
+        case 4:
+            app->settings->stream_framerate = 100;
+            break;
+        case 5:
             app->settings->stream_framerate = 120;
             break;
         default:
@@ -101,16 +139,39 @@ static void framerate_changed(lv_event_t *e) {
 static void bitrate_changed(lv_event_t *e) {
     app_t *app = lv_event_get_user_data(e);
     switch (lv_dropdown_get_selected(lv_event_get_target(e))) {
+        case 0:
+            app->settings->stream_bitrate_kbps = 200000;
+            break;
         case 1:
-            app->settings->stream_bitrate_kbps = 45000;
+            app->settings->stream_bitrate_kbps = 150000;
             break;
         case 2:
+            app->settings->stream_bitrate_kbps = 120000;
+            break;
+        case 3:
+            app->settings->stream_bitrate_kbps = 100000;
+            break;
+        case 4:
+            app->settings->stream_bitrate_kbps = 80000;
+            break;
+        case 5:
+            app->settings->stream_bitrate_kbps = 60000;
+            break;
+        case 6:
+            app->settings->stream_bitrate_kbps = 45000;
+            break;
+        case 7:
             app->settings->stream_bitrate_kbps = 30000;
             break;
         default:
-            app->settings->stream_bitrate_kbps = 60000;
+            app->settings->stream_bitrate_kbps = 30000;
             break;
     }
+}
+
+static void hdr_changed(lv_event_t *e) {
+    app_t *app = lv_event_get_user_data(e);
+    app->settings->stream_hdr = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
 }
 
 static void obj_created(lv_fragment_t *self, lv_obj_t *obj) {

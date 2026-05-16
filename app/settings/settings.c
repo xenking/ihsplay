@@ -20,6 +20,7 @@ void app_settings_init(app_settings_t *settings, const os_info_t *os_info) {
     settings->stream_height = 1080;
     settings->stream_framerate = 60;
     settings->stream_bitrate_kbps = 30000;
+    settings->stream_hdr = false;
 
     SS4S_ModulePreferences preferences = {.audio_module = NULL, .video_module = NULL};
     /*

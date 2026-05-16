@@ -52,7 +52,7 @@ def main() -> int:
             root / "winpc/win-controller-after.txt",
             "Remote Device Found\nProduct:      Steam Controller Puck\nController uses V1 HID protocol via Dongle\n",
         )
-        write(root / "winpc/win-streaming_log-after.txt", "")
+        write(root / "winpc/win-streaming_log-after.txt", '"SteamControllerInput"      "1"\n"GameControllerPID"      "4866"\n')
         write(root / "winpc/win-remote_connections-after.txt", "Data is flowing\n")
 
         summary = verify(root, reference=None, deck_ip="127.0.0.1", no_pcap_required=True)
@@ -71,10 +71,17 @@ def main() -> int:
             },
             "keyframe request reasons should be parsed",
         )
-        check(summary.host.data_is_flowing, "host data-flow fallback should be parsed")
+        check(summary.host.data_is_flowing, "host data-flow telemetry should be parsed")
+        check(summary.host.steam_controller_input, "SteamControllerInput=1 should be parsed")
         by_name = {c.name: c for c in summary.checks}
         check(by_name["WinPC native steam:// host input telemetry"].ok, "native host telemetry should be OK")
         check("WinPC SteamControllerInput=1" not in by_name, "native mode should not warn on optional SteamControllerInput")
+
+        write(root / "winpc/win-streaming_log-after.txt", "")
+        summary_bad = verify(root, reference=None, deck_ip="127.0.0.1", no_pcap_required=True)
+        by_name_bad = {c.name: c for c in summary_bad.checks}
+        check(not by_name_bad["WinPC native steam:// host input telemetry"].ok,
+              "native host telemetry must fail when SteamControllerInput stays 0")
     print("RESULT OK")
     return 0
 

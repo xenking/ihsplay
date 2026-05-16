@@ -276,7 +276,8 @@ def check_native_provider_sources(root: Path) -> bool:
         and "IHS_HIDDeviceReportAddFull" in texts[steam_device]
         and "high-watermark reset/request keyframe" in texts[data_channel]
         and "Startup first keyframe" in texts[video_channel]
-        and "suppressing SDL duplicate for native Steam HID" in texts[input_manager]
+        and "suppressing SDL HID duplicate for native Steam HID" in texts[input_manager]
+        and "native_ui_controllers" in texts[input_manager]
         and "input_manager_get_steam_hid_provider" in texts[stream_manager]
         and texts[stream_manager].find("input_manager_get_steam_hid_provider") <
         texts[stream_manager].find("input_manager_get_hid_provider")

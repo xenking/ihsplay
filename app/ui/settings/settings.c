@@ -26,6 +26,8 @@ static void obj_deleted(lv_fragment_t *self, lv_obj_t *obj);
 
 static bool event_cb(lv_fragment_t *self, int code, void *data);
 
+static void back_clicked(lv_event_t *e);
+
 const lv_fragment_class_t settings_fragment_class = {
         .constructor_cb = constructor,
         .destructor_cb = destructor,
@@ -48,6 +50,9 @@ static void destructor(lv_fragment_t *self) {
 static lv_obj_t *create_obj(lv_fragment_t *self, lv_obj_t *container) {
     settings_fragment *fragment = (settings_fragment *) self;
     lv_obj_t *win = app_lv_win_create(container);
+    lv_obj_t *back = lv_win_add_btn(win, LV_SYMBOL_LEFT, LV_DPX(40));
+    lv_obj_add_event_cb(back, back_clicked, LV_EVENT_CLICKED, fragment);
+    lv_obj_add_flag(back, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_win_add_title(win, "Settings");
     fragment->content = lv_win_get_content(win);
     return win;
@@ -75,4 +80,9 @@ static bool event_cb(lv_fragment_t *self, int code, void *data) {
         return true;
     }
     return false;
+}
+
+static void back_clicked(lv_event_t *e) {
+    settings_fragment *fragment = lv_event_get_user_data(e);
+    app_ui_pop_top_fragment(fragment->app->ui);
 }

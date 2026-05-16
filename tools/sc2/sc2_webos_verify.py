@@ -57,6 +57,11 @@ class WebOSLogSummary:
     steam_hid_lizard_off: int
     steam_hid_first_reports: int
     steam_hid_rate_reports: int
+    steam_hid_probe_after_open: int
+    steam_hid_enumerate_active_cache: int
+    steam_hid_connected_count_active: int
+    steam_hid_request_full_fallback_any: int
+    steam_hid_request_full_no_report: int
     steam_hid_send_features: int
     steam_hid_get_features: int
     hid_raw_rate_last: int
@@ -236,6 +241,17 @@ def summarize_webos(tv_dir: Path) -> WebOSLogSummary:
         "SteamHID" in l and ("open path=steam://" in l or ("open backend=hidapi" in l and "remote=steam://" in l))
         for l in lines
     )
+    first_open_idx = next(
+        (i for i, l in enumerate(lines)
+         if "SteamHID" in l and ("open path=steam://" in l or ("open backend=hidapi" in l and "remote=steam://" in l))),
+        -1,
+    )
+    steam_hid_probe_after_open = 0
+    if first_open_idx >= 0:
+        steam_hid_probe_after_open = sum(
+            "SteamHID" in l and "candidate path=" in l and "probed=1" in l
+            for l in lines[first_open_idx + 1:]
+        )
     steam_hid_first_reports = sum("SteamHID" in l and "input first report" in l for l in lines)
     steam_hid_rate_reports = sum("SteamHID" in l and "input rate" in l for l in lines)
     controller_button_events_active = sum("CONTROLLERBUTTON" in l and "active=1" in l for l in lines)
@@ -263,6 +279,11 @@ def summarize_webos(tv_dir: Path) -> WebOSLogSummary:
         steam_hid_lizard_off=sum("SteamHID" in l and "lizard off sent" in l for l in lines),
         steam_hid_first_reports=steam_hid_first_reports,
         steam_hid_rate_reports=steam_hid_rate_reports,
+        steam_hid_probe_after_open=steam_hid_probe_after_open,
+        steam_hid_enumerate_active_cache=sum("SteamHID" in l and "enumerate source=active_cache" in l for l in lines),
+        steam_hid_connected_count_active=sum("SteamHID" in l and "connected count source=active" in l for l in lines),
+        steam_hid_request_full_fallback_any=sum("SteamHID" in l and "request full" in l and "fallback_any=1" in l for l in lines),
+        steam_hid_request_full_no_report=sum("SteamHID" in l and "request full" in l and "no_report=1" in l for l in lines),
         steam_hid_send_features=sum("SteamHID" in l and "send feature" in l for l in lines),
         steam_hid_get_features=sum("SteamHID" in l and "get feature" in l for l in lines),
         hid_raw_rate_last=hid_raw_rate_last,
@@ -399,6 +420,13 @@ def verify(root: Path, *, reference: Path | None, deck_ip: str, no_pcap_required
                             webos.hid_tx_rate_last > 0 and webos.hid_raw_rate_last >= webos.hid_tx_rate_last,
                             f"HID_RAW_RATE={webos.hid_raw_rate_last} HID_TX_RATE={webos.hid_tx_rate_last} HID_DROPPED_BY_PACING={webos.hid_dropped_by_pacing_total}",
                             required=False))
+        checks.append(Check("webOS no active-stream SteamHID probe after open",
+                            webos.steam_hid_probe_after_open == 0,
+                            f"probe_after_open={webos.steam_hid_probe_after_open} active_cache={webos.steam_hid_enumerate_active_cache} connected_count_active={webos.steam_hid_connected_count_active}"))
+        checks.append(Check("webOS RequestFullReport did not fall back to latest-any",
+                            webos.steam_hid_request_full_fallback_any == 0 and webos.steam_hid_request_full_no_report == 0,
+                            f"fallback_any={webos.steam_hid_request_full_fallback_any} no_report={webos.steam_hid_request_full_no_report}",
+                            required=False))
     else:
         checks.append(Check("webOS sees native Triton input source",
                             (webos.native_raw_open + webos.native_cache_reads + webos.native_raw_reads + webos.sc2_raw_lines) > 0,
@@ -444,7 +472,7 @@ def verify(root: Path, *, reference: Path | None, deck_ip: str, no_pcap_required
                             f"webos={host.child_products} ref={ref_child}", required=False))
     if steam_native:
         checks.append(Check("WinPC native steam:// host input telemetry",
-                            host.data_is_flowing or host.steam_controller_input,
+                            host.steam_controller_input,
                             f"SteamControllerInput={int(host.steam_controller_input)} data_flowing={int(host.data_is_flowing)}"))
         checks.append(Check("WinPC native steam:// child PID optional", True,
                             f"GameControllerPID tail={host.game_controller_pid_values}", required=False))
@@ -456,7 +484,7 @@ def verify(root: Path, *, reference: Path | None, deck_ip: str, no_pcap_required
     checks.append(Check("WinPC latest session data is flowing or Steam input",
                         host.data_is_flowing or host.steam_controller_input,
                         f"latest_session_data_is_flowing={int(host.data_is_flowing)} latest_session_steam_controller_input={int(host.steam_controller_input)}",
-                        required=steam_native))
+                        required=False))
     checks.append(Check("WinPC no sustained zombie/read-failure loop after native open",
                         host.latest_session_zombie_count == 0 and host.latest_session_read_failure_count == 0,
                         f"latest_session_zombie_count={host.latest_session_zombie_count} latest_session_read_failure_count={host.latest_session_read_failure_count}",
@@ -493,6 +521,9 @@ def print_human(summary: VerifySummary) -> None:
         f"log_start={w.log_start_count} window_created={w.window_created} missed_startup={int(w.capture_missed_startup)} "
         f"steam_selected={w.steam_hid_selected} steam_open={w.steam_hid_open} "
         f"steam_first={w.steam_hid_first_reports} steam_rate={w.steam_hid_rate_reports} "
+        f"steam_probe_after_open={w.steam_hid_probe_after_open} steam_active_cache={w.steam_hid_enumerate_active_cache} "
+        f"steam_count_active={w.steam_hid_connected_count_active} steam_request_fallback_any={w.steam_hid_request_full_fallback_any} "
+        f"steam_request_no_report={w.steam_hid_request_full_no_report} "
         f"HID_RAW_RATE={w.hid_raw_rate_last} HID_TX_RATE={w.hid_tx_rate_last} "
         f"HID_DROPPED_BY_PACING={w.hid_dropped_by_pacing_total} "
         f"HID_REMOTE_MSG_RATE={w.hid_remote_messages_last} HID_REMOTE_BYTES_RATE={w.hid_remote_bytes_last} "

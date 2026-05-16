@@ -12,6 +12,7 @@ typedef struct opened_controller_t {
 
 typedef struct input_manager_t {
     array_list_t controllers;
+    array_list_t native_ui_controllers;
     IHS_HIDProvider *hid_provider;
     IHS_HIDProvider *steam_hid_provider;
     bool ignore_next_mouse_movement;

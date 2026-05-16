@@ -326,11 +326,21 @@ static void session_configuring(IHS_Session *session, IHS_SessionConfig *config,
     stream_manager_t *manager = (stream_manager_t *) context;
     assert (manager->media != NULL);
     config->enableHevc = stream_media_supports_hevc(manager->media);
+    config->enableHdr = manager->app->settings->stream_hdr;
+    if (manager->app->settings->stream_hdr && !config->enableHevc) {
+        commons_log_warn("Negotiation", "HDR requested but HEVC is not supported by selected decoder");
+    }
     config->videoWidth = (int32_t) manager->app->settings->stream_width;
     config->videoHeight = (int32_t) manager->app->settings->stream_height;
     config->maxFramerateNumerator = manager->app->settings->stream_framerate * 1000;
     config->maxFramerateDenominator = 1000;
     config->maxBitrateKbps = (int32_t) manager->app->settings->stream_bitrate_kbps;
+    commons_log_info("Negotiation", "Requested stream %dx%d@%u bitrate=%u kbps hdr=%d hevc=%d",
+                     config->videoWidth, config->videoHeight,
+                     manager->app->settings->stream_framerate,
+                     manager->app->settings->stream_bitrate_kbps,
+                     manager->app->settings->stream_hdr ? 1 : 0,
+                     config->enableHevc ? 1 : 0);
 }
 
 static void session_connected(IHS_Session *session, void *context) {

@@ -20,6 +20,7 @@ typedef struct app_settings_t {
     uint32_t stream_height;
     uint32_t stream_framerate;
     uint32_t stream_bitrate_kbps;
+    bool stream_hdr;
 } app_settings_t;
 
 void app_settings_init(app_settings_t *settings, const os_info_t *os_info);
